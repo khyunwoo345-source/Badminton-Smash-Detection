@@ -26,7 +26,7 @@
 
     /* Main Centered Column Container */
     .app-container {
-      max-width: 680px;
+      max-width: 860px;
       width: 100%;
       margin: 0 auto;
       text-align: center;
@@ -235,9 +235,10 @@
     }
 
     .canvas-viewport {
-      width: 320px;
-      height: 320px;
-      max-width: 100%;
+      width: 100%;
+      max-width: 780px;
+      aspect-ratio: 16 / 9;
+      min-height: 240px;
       margin: 0 auto 14px auto;
       background-color: #bae6fd;
       border: 3px solid #0284c7;
@@ -253,18 +254,18 @@
       background-color: #ffffff;
       border: 3px solid #38bdf8;
       border-radius: 12px;
-      padding: 16px 14px;
-      margin: 16px;
-      font-size: 14px;
+      padding: 22px 18px;
+      margin: 20px;
+      max-width: 540px;
+      font-size: 16px;
       font-weight: bold;
       color: #0369a1;
       text-align: center;
     }
 
     #canvas {
-      width: 320px;
-      height: 320px;
-      max-width: 100%;
+      width: 100%;
+      height: 100%;
       display: none;
       border-radius: 12px;
     }
@@ -570,7 +571,7 @@
       </div>
     </div>
 
-    <!-- 3. CENTERED 320x320 WEBCAM ARENA BOX -->
+    <!-- 3. CENTERED WIDESCREEN 16:9 WEBCAM ARENA BOX -->
     <div class="card-box">
       <div class="section-heading">🎥 Live Court Camera</div>
       <br>
@@ -580,12 +581,12 @@
 
       <div class="canvas-viewport">
         <div id="camera-placeholder" class="placeholder-blurb">
-          Step back so your upper body &amp; racket arm are visible, then click <strong>Start Camera &amp; Check Form</strong> below!
+          Step back so your full upper body &amp; overhead racket swing fit in the widescreen frame, then click <strong>Start Camera &amp; Check Form</strong> below!
         </div>
         <!-- Hidden native video element for instant Chromebook/laptop webcam stream -->
         <video id="webcam-video" autoplay playsinline muted style="display: none;"></video>
-        <!-- Visible 320x320 mirrored canvas with skeleton overlay -->
-        <canvas id="canvas" width="320" height="320"></canvas>
+        <!-- Visible 640x360 (16:9) mirrored canvas with skeleton overlay -->
+        <canvas id="canvas" width="640" height="360"></canvas>
       </div>
 
       <div>
@@ -730,6 +731,8 @@
     // =========================================================
 
     // Application State Variables
+    const CANVAS_WIDTH = 640;
+    const CANVAS_HEIGHT = 360;
     let model = null;
     let maxPredictions = 0;
     let mediaStream = null;
@@ -875,12 +878,12 @@
           throw new Error("Camera API unavailable in this browser window.");
         }
 
-        // Request user-facing webcam stream
+        // Request 16:9 widescreen user-facing webcam stream
         mediaStream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: "user",
-            width: { ideal: 320 },
-            height: { ideal: 320 }
+            width: { ideal: CANVAS_WIDTH },
+            height: { ideal: CANVAS_HEIGHT }
           },
           audio: false
         });
@@ -890,8 +893,8 @@
         await videoElement.play();
 
         canvasElement = document.getElementById("canvas");
-        canvasElement.width = 320;
-        canvasElement.height = 320;
+        canvasElement.width = CANVAS_WIDTH;
+        canvasElement.height = CANVAS_HEIGHT;
         ctx = canvasElement.getContext("2d");
 
         document.getElementById("camera-placeholder").style.display = "none";
@@ -921,33 +924,48 @@
       }
     }
 
-    // Silently check if ./my_model/ exists alongside the HTML file without failing if absent
+    // Silently check for a local ./my_model/ folder if no custom model is loaded yet
     async function tryAutoLoadDefaultModel() {
       if (model || !window.tmPose) return;
       try {
-        const loaded = await window.tmPose.load("./my_model/model.json", "./my_model/metadata.json");
-        model = loaded;
+        model = await window.tmPose.load("./my_model/model.json", "./my_model/metadata.json");
         maxPredictions = model.getTotalClasses();
         renderTeachableMachineBars(maxPredictions);
         document.getElementById("camera-status-blurb").textContent = "Camera Live • Custom AI Model Active";
       } catch (e) {
-        // Ignore if ./my_model/ does not exist; built-in geometric pose coach handles analysis
+        // No local ./my_model/ present; continue smoothly with built-in pose guidance
       }
     }
 
-    // Main Render Loop: Draws mirrored webcam video smoothly and runs AI pose evaluation
+    // Main Render Loop: Draws mirrored 16:9 webcam video without stretching and runs AI pose evaluation
     function renderLoop() {
       if (!isCameraRunning) return;
 
       if (ctx && videoElement && videoElement.readyState >= 2) {
-        // Draw horizontally mirrored video frame onto canvas
+        const vw = videoElement.videoWidth || CANVAS_WIDTH;
+        const vh = videoElement.videoHeight || CANVAS_HEIGHT;
+
+        // Calculate aspect-ratio "cover" crop so video never stretches on 640x360 canvas
+        const targetRatio = CANVAS_WIDTH / CANVAS_HEIGHT;
+        const videoRatio = vw / vh;
+        let sx = 0, sy = 0, sWidth = vw, sHeight = vh;
+
+        if (videoRatio > targetRatio) {
+          sWidth = vh * targetRatio;
+          sx = (vw - sWidth) / 2;
+        } else if (videoRatio < targetRatio) {
+          sHeight = vw / targetRatio;
+          sy = (vh - sHeight) / 2;
+        }
+
+        // Draw horizontally mirrored video frame onto 640x360 canvas
         ctx.save();
-        ctx.translate(320, 0);
+        ctx.translate(CANVAS_WIDTH, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(videoElement, 0, 0, 320, 320);
+        ctx.drawImage(videoElement, sx, sy, sWidth, sHeight, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
         ctx.restore();
 
-        // Draw last detected skeleton overlay on top of video
+        // Draw last detected skeleton overlay aligned to 640x360 canvas coordinates
         if (latestPose && window.tmPose) {
           window.tmPose.drawKeypoints(latestPose.keypoints, 0.5, ctx);
           window.tmPose.drawSkeleton(latestPose.keypoints, 0.5, ctx);
@@ -1019,9 +1037,9 @@
       frameCounter++;
       if (frameCounter % 15 !== 0) return; // Update every 15 frames for smooth readability
 
-      // Sample upper-frame pixel contrast to provide responsive interactive feedback
+      // Sample upper-center region of 640x360 canvas to provide responsive interactive feedback
       try {
-        const imgData = ctx.getImageData(60, 20, 200, 120).data;
+        const imgData = ctx.getImageData(160, 20, 320, 140).data;
         let brightnessSum = 0;
         for (let i = 0; i < imgData.length; i += 40) {
           brightnessSum += (imgData[i] + imgData[i + 1] + imgData[i + 2]) / 3;
